@@ -69,13 +69,13 @@ python -m pytest
 
 Backend tests use an isolated in-memory SQLite database and do not touch the Aiven database.
 
-## Render preview deployments
+## Render deployment
 
-`render.yaml` defines one Docker web service that builds the React app and serves it from FastAPI on the same origin. Automatic Render preview environments are enabled for pull requests, so each PR can have a temporary, interactive full-stack URL.
+`render.yaml` defines one Docker web service that builds the React app and serves it from FastAPI on the same origin. Deploy it from the Render Blueprint dashboard, connected to the `main` branch.
 
-To enable previews, connect the GitHub repository to Render and create the service from the Blueprint. Set `DATABASE_URL` in the Render environment to the **rotated** Aiven URL with `sslmode=require`; Render generates `JWT_SECRET_KEY`. If Render asks for environment values when creating a PR preview, provide the same `DATABASE_URL`. Preview registrations and reports will be written to the selected `defaultdb`, as requested. The database password previously shared in chat must be rotated before adding the secret to Render.
+Set `DATABASE_URL` in the Render environment to the **rotated** Aiven URL with `sslmode=require`; Render generates `JWT_SECRET_KEY`. The database password previously shared in chat must be rotated before adding the secret to Render.
 
-Once Render creates a PR preview, open the deployment link on the pull request to test the app. Preview services may take a short time to wake up on the free plan.
+Render Hobby workspaces do not support automatic PR preview environments. The deployed service provides a live app URL for changes merged to `main`; automatic per-PR URLs require a Render workspace plan that supports preview environments. A separate persistent staging service is another option, but test registrations and reports will be written to the configured `defaultdb`.
 
 ## API overview
 
