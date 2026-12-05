@@ -57,7 +57,7 @@ npm install
 npm run dev
 ```
 
-The Vite app uses `http://localhost:8000` by default. To use another API origin, create a root `.env.local` with `VITE_API_BASE_URL=https://your-api.example`; restart Vite after changing it. The production frontend build can be checked with `npm run build`.
+During local development, the frontend sends API requests to the same origin and Vite proxies `/api/...` to `http://localhost:8000` without changing the route path. To use another API origin or bypass the development proxy, create a root `.env.local` with `VITE_API_BASE_URL=https://your-api.example`; restart Vite after changing it. The production frontend build can be checked with `npm run build`.
 
 ### Run tests
 
