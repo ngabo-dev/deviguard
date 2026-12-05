@@ -11,13 +11,12 @@ export type User = {
 };
 
 export type UserRole =
-  | "owner"
   | "system_admin"
   | "case_reviewer"
   | "device_registrar"
   | "read_only_auditor";
 
-export type StaffRole = Exclude<UserRole, "owner">;
+export type StaffRole = UserRole;
 
 export const STAFF_ROLES: StaffRole[] = [
   "system_admin",
@@ -32,10 +31,12 @@ export type AuthResponse = {
   user: User;
 };
 
-export type Device = {
+export type RegisteredDevice = {
   id: string;
   identifier: string;
   label: string;
+  owner_name: string;
+  owner_phone: string;
   created_at: string;
   status: "clear" | "reported_stolen" | "under_review" | "recovered";
 };
@@ -45,6 +46,8 @@ export type TheftReport = {
   device_id: string;
   identifier: string;
   label: string;
+  owner_name: string | null;
+  owner_phone: string | null;
   details: string;
   status: "under_review" | "confirmed" | "rejected" | "recovered";
   created_at: string;
@@ -85,46 +88,11 @@ export async function checkDevice(identifier: string): Promise<DeviceCheckRespon
   });
 }
 
-export function registerUser(email: string, password: string): Promise<AuthResponse> {
-  return request<AuthResponse>("/api/v1/auth/register", {
-    method: "POST",
-    body: JSON.stringify({ email, password }),
-  });
-}
-
 export function loginUser(email: string, password: string): Promise<AuthResponse> {
   return request<AuthResponse>("/api/v1/auth/login", {
     method: "POST",
     body: JSON.stringify({ email, password }),
   });
-}
-
-export function listDevices(token: string): Promise<Device[]> {
-  return request<Device[]>("/api/v1/devices", {}, token);
-}
-
-export function registerDevice(
-  token: string,
-  identifier: string,
-  label: string,
-): Promise<Device> {
-  return request<Device>(
-    "/api/v1/devices",
-    { method: "POST", body: JSON.stringify({ identifier, label }) },
-    token,
-  );
-}
-
-export function submitTheftReport(
-  token: string,
-  deviceId: string,
-  details: string,
-): Promise<TheftReport> {
-  return request<TheftReport>(
-    `/api/v1/devices/${encodeURIComponent(deviceId)}/reports`,
-    { method: "POST", body: JSON.stringify({ details }) },
-    token,
-  );
 }
 
 export function changePassword(
@@ -175,16 +143,34 @@ export function updateUserRole(
 
 export function registerDeviceForOwner(
   token: string,
-  ownerEmail: string,
+  ownerName: string,
+  ownerPhone: string,
   identifier: string,
   label: string,
-): Promise<Device> {
-  return request<Device>(
+): Promise<RegisteredDevice> {
+  return request<RegisteredDevice>(
     "/api/v1/admin/devices",
     {
       method: "POST",
-      body: JSON.stringify({ owner_email: ownerEmail, identifier, label }),
+      body: JSON.stringify({
+        owner_name: ownerName,
+        owner_phone: ownerPhone,
+        identifier,
+        label,
+      }),
     },
+    token,
+  );
+}
+
+export function createCaseReport(
+  token: string,
+  identifier: string,
+  details: string,
+): Promise<TheftReport> {
+  return request<TheftReport>(
+    "/api/v1/admin/reports",
+    { method: "POST", body: JSON.stringify({ identifier, details }) },
     token,
   );
 }

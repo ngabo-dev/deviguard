@@ -3,7 +3,7 @@ from pathlib import Path
 import secrets
 import string
 
-from fastapi import FastAPI, HTTPException, status
+from fastapi import FastAPI, HTTPException, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -13,10 +13,10 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.dependencies import (
+    CaseIntake,
     CurrentUser,
     DbSession,
     DeviceRegistrar,
-    OwnerUser,
     ReportReader,
     ReportReviewer,
     SystemAdmin,
@@ -26,16 +26,14 @@ from app.schemas import (
     AdminDeviceCreate,
     AdminUserCreate,
     AdminUserCreated,
+    CaseIntakeCreate,
     ChangePasswordRequest,
     DeviceCheckRequest,
     DeviceCheckResponse,
-    DeviceCreate,
     DeviceResponse,
     LoginRequest,
-    RegisterRequest,
     ReportResponse,
     ReportReviewRequest,
-    TheftReportCreate,
     TokenResponse,
     UserResponse,
     UserRoleUpdate,
@@ -65,29 +63,17 @@ def issue_token(user: User) -> TokenResponse:
     return TokenResponse(access_token=create_access_token(user.id), user=UserResponse.model_validate(user))
 
 
-@app.post("/api/v1/auth/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
-def register(payload: RegisterRequest, db: DbSession) -> TokenResponse:
-    email = str(payload.email).lower()
-    if db.scalar(select(User).where(User.email == email)):
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="An account with this email already exists")
-
-    user = User(email=email, password_hash=hash_password(payload.password), role="owner")
-    db.add(user)
-    try:
-        db.commit()
-        db.refresh(user)
-    except IntegrityError:
-        db.rollback()
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="An account with this email already exists") from None
-    return issue_token(user)
-
-
 @app.post("/api/v1/auth/login", response_model=TokenResponse)
 def login(payload: LoginRequest, db: DbSession) -> TokenResponse:
     email = str(payload.email).lower()
     user = db.scalar(select(User).where(User.email == email))
     if user is None or not verify_password(payload.password, user.password_hash):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Email or password is incorrect")
+    if user.role == "owner":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Device owner access is handled through a Deviguard branch.",
+        )
     return issue_token(user)
 
 
@@ -109,7 +95,9 @@ def change_password(payload: ChangePasswordRequest, db: DbSession, user: Current
 
 @app.get("/api/v1/admin/users", response_model=list[UserResponse])
 def list_users(db: DbSession, _admin: SystemAdmin) -> list[User]:
-    return db.scalars(select(User).order_by(User.created_at.desc())).all()
+    return db.scalars(
+        select(User).where(User.role != "owner").order_by(User.created_at.desc())
+    ).all()
 
 
 @app.post("/api/v1/admin/users", response_model=AdminUserCreated, status_code=status.HTTP_201_CREATED)
@@ -146,6 +134,11 @@ def update_user_role(
     user = db.get(User, user_id)
     if user is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    if user.role == "owner":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Legacy device-owner accounts cannot be converted to staff accounts.",
+        )
     if user.id == admin.id and payload.role != "system_admin":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="You cannot remove your own system administrator role")
     if user.role == "system_admin" and payload.role != "system_admin":
@@ -176,26 +169,31 @@ def device_status(db: Session, device: Device) -> str:
     return "clear"
 
 
-@app.get("/api/v1/devices", response_model=list[DeviceResponse])
-def list_devices(db: DbSession, user: OwnerUser) -> list[DeviceResponse]:
-    devices = db.scalars(select(Device).where(Device.owner_id == user.id).order_by(Device.created_at.desc())).all()
-    return [
-        DeviceResponse(
-            id=device.id,
-            identifier=device.identifier,
-            label=device.label,
-            created_at=device.created_at,
-            status=device_status(db, device),
-        )
-        for device in devices
-    ]
-
-
-@app.post("/api/v1/devices", response_model=DeviceResponse, status_code=status.HTTP_201_CREATED)
-def register_device(payload: DeviceCreate, db: DbSession, user: OwnerUser) -> DeviceResponse:
+@app.post("/api/v1/admin/devices", response_model=DeviceResponse, status_code=status.HTTP_201_CREATED)
+def register_device_for_owner(
+    payload: AdminDeviceCreate,
+    db: DbSession,
+    _registrar: DeviceRegistrar,
+    response: Response,
+) -> DeviceResponse:
     identifier = payload.identifier.strip().upper()
-    device = Device(owner_id=user.id, identifier=identifier, label=payload.label.strip())
-    db.add(device)
+    device = db.scalar(select(Device).where(Device.identifier == identifier))
+    if device is not None:
+        if device.owner_phone is not None:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This device is already registered")
+        device.owner_id = None
+        device.owner_name = payload.owner_name.strip()
+        device.owner_phone = payload.owner_phone.strip()
+        device.label = payload.label.strip()
+        response.status_code = status.HTTP_200_OK
+    else:
+        device = Device(
+            owner_name=payload.owner_name.strip(),
+            owner_phone=payload.owner_phone.strip(),
+            identifier=identifier,
+            label=payload.label.strip(),
+        )
+        db.add(device)
     try:
         db.commit()
         db.refresh(device)
@@ -206,25 +204,23 @@ def register_device(payload: DeviceCreate, db: DbSession, user: OwnerUser) -> De
         id=device.id,
         identifier=device.identifier,
         label=device.label,
+        owner_name=device.owner_name,
+        owner_phone=device.owner_phone,
         created_at=device.created_at,
         status="clear",
     )
 
 
-@app.post(
-    "/api/v1/devices/{device_id}/reports",
-    response_model=ReportResponse,
-    status_code=status.HTTP_201_CREATED,
-)
-def submit_theft_report(
-    device_id: str,
-    payload: TheftReportCreate,
+@app.post("/api/v1/admin/reports", response_model=ReportResponse, status_code=status.HTTP_201_CREATED)
+def create_case_report(
+    payload: CaseIntakeCreate,
     db: DbSession,
-    user: OwnerUser,
+    reporter: CaseIntake,
 ) -> ReportResponse:
-    device = db.scalar(select(Device).where(Device.id == device_id, Device.owner_id == user.id))
+    identifier = payload.identifier.strip().upper()
+    device = db.scalar(select(Device).where(Device.identifier == identifier))
     if device is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Device not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Device is not registered")
     active_report = db.scalar(
         select(TheftReport).where(
             TheftReport.device_id == device.id,
@@ -236,7 +232,7 @@ def submit_theft_report(
 
     report = TheftReport(
         device_id=device.id,
-        reporter_id=user.id,
+        reporter_id=reporter.id,
         details=payload.details.strip(),
         status="under_review",
     )
@@ -245,43 +241,15 @@ def submit_theft_report(
     db.refresh(report)
     return ReportResponse(
         id=report.id,
-        device_id=device.id,
+        device_id=report.device_id,
         identifier=device.identifier,
         label=device.label,
+        owner_name=device.owner_name,
+        owner_phone=device.owner_phone,
         details=report.details,
         status=report.status,
         created_at=report.created_at,
         reviewed_at=report.reviewed_at,
-    )
-
-
-@app.post("/api/v1/admin/devices", response_model=DeviceResponse, status_code=status.HTTP_201_CREATED)
-def register_device_for_owner(
-    payload: AdminDeviceCreate,
-    db: DbSession,
-    _registrar: DeviceRegistrar,
-) -> DeviceResponse:
-    owner = db.scalar(select(User).where(User.email == str(payload.owner_email).lower(), User.role == "owner"))
-    if owner is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Owner account not found")
-    device = Device(
-        owner_id=owner.id,
-        identifier=payload.identifier.strip().upper(),
-        label=payload.label.strip(),
-    )
-    db.add(device)
-    try:
-        db.commit()
-        db.refresh(device)
-    except IntegrityError:
-        db.rollback()
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This device is already registered") from None
-    return DeviceResponse(
-        id=device.id,
-        identifier=device.identifier,
-        label=device.label,
-        created_at=device.created_at,
-        status="clear",
     )
 
 
@@ -309,7 +277,7 @@ def check_device(payload: DeviceCheckRequest, db: DbSession) -> DeviceCheckRespo
 @app.get("/api/v1/admin/reports", response_model=list[ReportResponse])
 def list_reports(
     db: DbSession,
-    _reader: ReportReader,
+    reader: ReportReader,
     report_status: str = "under_review",
 ) -> list[ReportResponse]:
     if report_status not in {"under_review", "confirmed", "rejected", "recovered"}:
@@ -325,6 +293,8 @@ def list_reports(
             device_id=report.device_id,
             identifier=report.device.identifier,
             label=report.device.label,
+            owner_name=report.device.owner_name if reader.role != "read_only_auditor" else None,
+            owner_phone=report.device.owner_phone if reader.role != "read_only_auditor" else None,
             details=report.details,
             status=report.status,
             created_at=report.created_at,
@@ -363,6 +333,8 @@ def review_report(
         device_id=report.device_id,
         identifier=report.device.identifier,
         label=report.device.label,
+        owner_name=report.device.owner_name,
+        owner_phone=report.device.owner_phone,
         details=report.details,
         status=report.status,
         created_at=report.created_at,

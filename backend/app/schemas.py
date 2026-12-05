@@ -5,12 +5,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints
 from typing_extensions import Annotated
 
 DeviceIdentifier = Annotated[str, StringConstraints(strip_whitespace=True, min_length=6, max_length=64, pattern=r"^[A-Za-z0-9._/-]+$")]
-UserRole = Literal["owner", "system_admin", "case_reviewer", "device_registrar", "read_only_auditor"]
-
-
-class RegisterRequest(BaseModel):
-    email: EmailStr
-    password: str = Field(min_length=12, max_length=128)
+UserRole = Literal["system_admin", "case_reviewer", "device_registrar", "read_only_auditor"]
 
 
 class LoginRequest(BaseModel):
@@ -52,13 +47,9 @@ class TokenResponse(BaseModel):
     user: UserResponse
 
 
-class DeviceCreate(BaseModel):
-    identifier: DeviceIdentifier
-    label: str = Field(min_length=1, max_length=80)
-
-
 class AdminDeviceCreate(BaseModel):
-    owner_email: EmailStr
+    owner_name: str = Field(min_length=2, max_length=160)
+    owner_phone: str = Field(min_length=7, max_length=32, pattern=r"^\+?[0-9 ()-]+$")
     identifier: DeviceIdentifier
     label: str = Field(min_length=1, max_length=80)
 
@@ -67,6 +58,8 @@ class DeviceResponse(BaseModel):
     id: str
     identifier: str
     label: str
+    owner_name: str | None = None
+    owner_phone: str | None = None
     created_at: datetime
     status: Literal["clear", "reported_stolen", "under_review", "recovered"]
 
@@ -80,7 +73,8 @@ class DeviceCheckResponse(BaseModel):
     checked_at: datetime
 
 
-class TheftReportCreate(BaseModel):
+class CaseIntakeCreate(BaseModel):
+    identifier: DeviceIdentifier
     details: str = Field(min_length=10, max_length=2000)
 
 
@@ -89,6 +83,8 @@ class ReportResponse(BaseModel):
     device_id: str
     identifier: str
     label: str
+    owner_name: str | None = None
+    owner_phone: str | None = None
     details: str
     status: Literal["under_review", "confirmed", "rejected", "recovered"]
     created_at: datetime

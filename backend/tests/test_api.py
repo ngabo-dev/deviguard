@@ -1,43 +1,43 @@
-from app.models import User
+from app.models import Device, TheftReport, User
 from app.config import Settings
+from app.security import create_access_token, hash_password
 
 
-def register(client, email: str = "owner@example.com") -> tuple[dict, str]:
-    response = client.post(
-        "/api/v1/auth/register",
-        json={"email": email, "password": "a-secure-password-123"},
-    )
-    assert response.status_code == 201
-    token = response.json()["access_token"]
-    return response.json(), token
+PASSWORD = "a-secure-password-123"
+
+
+def create_user(db_session, email: str, role: str) -> User:
+    user = User(email=email, password_hash=hash_password(PASSWORD), role=role)
+    db_session.add(user)
+    db_session.commit()
+    db_session.refresh(user)
+    return user
+
+
+def login(client, email: str, password: str = PASSWORD) -> str:
+    response = client.post("/api/v1/auth/login", json={"email": email, "password": password})
+    assert response.status_code == 200
+    return response.json()["access_token"]
 
 
 def auth(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
-def test_register_login_and_duplicate_account(client):
-    created, token = register(client)
-    assert created["user"]["email"] == "owner@example.com"
-    assert created["user"]["role"] == "owner"
-    assert "password" not in created["user"]
-    assert client.get("/api/v1/auth/me", headers=auth(token)).json()["email"] == "owner@example.com"
+def test_owner_accounts_are_not_created_or_allowed_to_sign_in(client, db_session):
+    legacy_owner = create_user(db_session, "owner@example.com", "owner")
+    owner_token = create_access_token(legacy_owner.id)
 
-    duplicate = client.post(
+    assert client.post(
         "/api/v1/auth/register",
-        json={"email": "OWNER@example.com", "password": "a-secure-password-123"},
-    )
-    assert duplicate.status_code == 409
-
-    login = client.post(
-        "/api/v1/auth/login",
-        json={"email": "owner@example.com", "password": "a-secure-password-123"},
-    )
-    assert login.status_code == 200
+        json={"email": "new-owner@example.com", "password": PASSWORD},
+    ).status_code == 404
     assert client.post(
         "/api/v1/auth/login",
-        json={"email": "owner@example.com", "password": "wrong-password"},
-    ).status_code == 401
+        json={"email": legacy_owner.email, "password": PASSWORD},
+    ).status_code == 403
+    assert client.get("/api/v1/auth/me", headers=auth(owner_token)).status_code == 403
+    assert client.get("/api/v1/devices", headers=auth(owner_token)).status_code == 404
 
 
 def test_aiven_postgres_urls_select_psycopg():
@@ -49,106 +49,9 @@ def test_aiven_postgres_urls_select_psycopg():
     assert "sslmode=require" in settings.database_url
 
 
-def test_owner_report_review_and_privacy_safe_public_check(client, db_session):
-    _, owner_token = register(client)
-    device = client.post(
-        "/api/v1/devices",
-        headers=auth(owner_token),
-        json={"identifier": "356938035643809", "label": "Personal phone"},
-    )
-    assert device.status_code == 201
-    device_id = device.json()["id"]
-
-    initial_check = client.post("/api/v1/devices/check", json={"identifier": "356938035643809"})
-    assert initial_check.status_code == 200
-    assert initial_check.json()["status"] == "clear"
-    assert set(initial_check.json()) == {"status", "checked_at"}
-
-    report = client.post(
-        f"/api/v1/devices/{device_id}/reports",
-        headers=auth(owner_token),
-        json={"details": "Device was taken from my bag yesterday."},
-    )
-    assert report.status_code == 201
-    assert report.json()["status"] == "under_review"
-
-    under_review_check = client.post("/api/v1/devices/check", json={"identifier": "356938035643809"})
-    assert under_review_check.json()["status"] == "clear"
-    assert set(under_review_check.json()) == {"status", "checked_at"}
-
-    duplicate_report = client.post(
-        f"/api/v1/devices/{device_id}/reports",
-        headers=auth(owner_token),
-        json={"details": "Another report with enough detail."},
-    )
-    assert duplicate_report.status_code == 409
-
-    admin_list_for_owner = client.get("/api/v1/admin/reports", headers=auth(owner_token))
-    assert admin_list_for_owner.status_code == 403
-
-    _, admin_token = register(client, "admin@example.com")
-    admin = db_session.query(User).filter_by(email="admin@example.com").one()
-    admin.role = "system_admin"
-    db_session.commit()
-
-    assert client.get("/api/v1/admin/reports").status_code == 401
-    assert client.get("/api/v1/admin/reports", headers=auth("invalid-token")).status_code == 401
-
-    pending = client.get("/api/v1/admin/reports", headers=auth(admin_token))
-    assert pending.status_code == 200
-    assert len(pending.json()) == 1
-    review = client.patch(
-        f"/api/v1/admin/reports/{report.json()['id']}",
-        headers=auth(admin_token),
-        json={"status": "confirmed"},
-    )
-    assert review.status_code == 200
-    assert review.json()["status"] == "confirmed"
-
-    confirmed_check = client.post("/api/v1/devices/check", json={"identifier": "356938035643809"})
-    assert confirmed_check.status_code == 200
-    assert confirmed_check.json()["status"] == "reported_stolen"
-    assert set(confirmed_check.json()) == {"status", "checked_at"}
-
-    invalid_transition = client.patch(
-        f"/api/v1/admin/reports/{report.json()['id']}",
-        headers=auth(admin_token),
-        json={"status": "rejected"},
-    )
-    assert invalid_transition.status_code == 409
-
-
-def test_devices_and_reports_are_owner_scoped(client):
-    _, first_token = register(client, "first@example.com")
-    _, second_token = register(client, "second@example.com")
-    device = client.post(
-        "/api/v1/devices",
-        headers=auth(first_token),
-        json={"identifier": "ABCD1234567", "label": "Laptop"},
-    ).json()
-
-    assert client.get("/api/v1/devices", headers=auth(second_token)).json() == []
-    not_owner = client.post(
-        f"/api/v1/devices/{device['id']}/reports",
-        headers=auth(second_token),
-        json={"details": "A valid report description."},
-    )
-    assert not_owner.status_code == 404
-
-    duplicate_identifier = client.post(
-        "/api/v1/devices",
-        headers=auth(second_token),
-        json={"identifier": "abcd1234567", "label": "Same device"},
-    )
-    assert duplicate_identifier.status_code == 409
-
-
-def test_system_admin_creates_staff_with_temporary_password(client, db_session):
-    _, admin_token = register(client, "system@example.com")
-    admin = db_session.query(User).filter_by(email="system@example.com").one()
-    admin.role = "system_admin"
-    db_session.commit()
-
+def test_admin_creates_staff_with_temporary_password(client, db_session):
+    admin = create_user(db_session, "admin@example.com", "system_admin")
+    admin_token = login(client, admin.email)
     created = client.post(
         "/api/v1/admin/users",
         headers=auth(admin_token),
@@ -177,54 +80,179 @@ def test_system_admin_creates_staff_with_temporary_password(client, db_session):
     assert client.get("/api/v1/admin/users", headers=auth(reviewer_token)).status_code == 403
 
 
-def test_roles_restrict_report_actions_and_registration(client, db_session):
-    _, owner_token = register(client, "owner@example.com")
-    owner = db_session.query(User).filter_by(email="owner@example.com").one()
+def test_registrar_registers_device_contact_without_owner_account(client, db_session):
+    registrar = create_user(db_session, "registrar@example.com", "device_registrar")
+    registrar_token = login(client, registrar.email)
+    registered = client.post(
+        "/api/v1/admin/devices",
+        headers=auth(registrar_token),
+        json={
+            "owner_name": "Aline Uwimana",
+            "owner_phone": "+250 788 123 456",
+            "identifier": "REG123456789",
+            "label": "Owner phone",
+        },
+    )
 
-    _, registrar_token = register(client, "registrar@example.com")
-    registrar = db_session.query(User).filter_by(email="registrar@example.com").one()
-    registrar.role = "device_registrar"
+    assert registered.status_code == 201
+    body = registered.json()
+    assert body["identifier"] == "REG123456789"
+    assert body["owner_name"] == "Aline Uwimana"
+    assert body["owner_phone"] == "+250 788 123 456"
+    device = db_session.query(Device).filter_by(identifier="REG123456789").one()
+    assert device.owner_id is None
+    assert db_session.query(User).filter_by(role="owner").count() == 0
+    duplicate = client.post(
+        "/api/v1/admin/devices",
+        headers=auth(registrar_token),
+        json={
+            "owner_name": "Another Owner",
+            "owner_phone": "+250 788 555 555",
+            "identifier": "reg123456789",
+            "label": "Duplicate phone",
+        },
+    )
+    assert duplicate.status_code == 409
 
-    _, auditor_token = register(client, "auditor@example.com")
-    auditor = db_session.query(User).filter_by(email="auditor@example.com").one()
-    auditor.role = "read_only_auditor"
 
-    _, reviewer_token = register(client, "reviewer@example.com")
-    reviewer = db_session.query(User).filter_by(email="reviewer@example.com").one()
-    reviewer.role = "case_reviewer"
+def test_registrar_can_add_contact_details_to_legacy_device(client, db_session):
+    legacy_owner = create_user(db_session, "legacy-owner@example.com", "owner")
+    legacy_device = Device(
+        owner_id=legacy_owner.id,
+        identifier="LEGACY123456",
+        label="Older phone",
+    )
+    db_session.add(legacy_device)
     db_session.commit()
+    registrar = create_user(db_session, "registrar@example.com", "device_registrar")
+    registrar_token = login(client, registrar.email)
+
+    updated = client.post(
+        "/api/v1/admin/devices",
+        headers=auth(registrar_token),
+        json={
+            "owner_name": "Aline Uwimana",
+            "owner_phone": "+250 788 123 456",
+            "identifier": "legacy123456",
+            "label": "Updated phone",
+        },
+    )
+
+    assert updated.status_code == 200
+    assert updated.json()["owner_name"] == "Aline Uwimana"
+    assert updated.json()["owner_phone"] == "+250 788 123 456"
+    db_session.refresh(legacy_device)
+    assert legacy_device.owner_id is None
+
+
+def test_case_intake_review_and_owner_contact_privacy(client, db_session):
+    admin = create_user(db_session, "admin@example.com", "system_admin")
+    reviewer = create_user(db_session, "reviewer@example.com", "case_reviewer")
+    auditor = create_user(db_session, "auditor@example.com", "read_only_auditor")
+    registrar = create_user(db_session, "registrar@example.com", "device_registrar")
+    admin_token = login(client, admin.email)
+    reviewer_token = login(client, reviewer.email)
+    auditor_token = login(client, auditor.email)
+    registrar_token = login(client, registrar.email)
 
     registered = client.post(
         "/api/v1/admin/devices",
         headers=auth(registrar_token),
         json={
-            "owner_email": owner.email,
-            "identifier": "REG123456789",
-            "label": "Owner phone",
+            "owner_name": "Aline Uwimana",
+            "owner_phone": "+250 788 123 456",
+            "identifier": "356938035643809",
+            "label": "Smartphone",
         },
     )
     assert registered.status_code == 201
-    assert registered.json()["identifier"] == "REG123456789"
-    assert client.post(
-        "/api/v1/admin/devices",
-        headers=auth(auditor_token),
-        json={"owner_email": owner.email, "identifier": "REG223456789", "label": "Another phone"},
-    ).status_code == 403
 
+    intake = {
+        "identifier": "356938035643809",
+        "details": "Owner called the branch to report the phone stolen yesterday.",
+    }
+    report = client.post("/api/v1/admin/reports", headers=auth(reviewer_token), json=intake)
+    assert report.status_code == 201
+    assert report.json()["owner_phone"] == "+250 788 123 456"
+    assert db_session.query(TheftReport).one().reporter_id == reviewer.id
+
+    public_check = client.post("/api/v1/devices/check", json={"identifier": "356938035643809"})
+    assert public_check.status_code == 200
+    assert public_check.json()["status"] == "clear"
+    assert set(public_check.json()) == {"status", "checked_at"}
+
+    reviewer_queue = client.get("/api/v1/admin/reports", headers=auth(reviewer_token))
+    assert reviewer_queue.status_code == 200
+    assert reviewer_queue.json()[0]["owner_phone"] == "+250 788 123 456"
+    auditor_queue = client.get("/api/v1/admin/reports", headers=auth(auditor_token))
+    assert auditor_queue.status_code == 200
+    assert auditor_queue.json()[0]["owner_phone"] is None
+    assert auditor_queue.json()[0]["owner_name"] is None
+    assert client.post("/api/v1/admin/reports", headers=auth(auditor_token), json=intake).status_code == 403
+
+    duplicate_report = client.post("/api/v1/admin/reports", headers=auth(admin_token), json=intake)
+    assert duplicate_report.status_code == 409
+    missing_device = client.post(
+        "/api/v1/admin/reports",
+        headers=auth(reviewer_token),
+        json={"identifier": "NOTREG123456", "details": "A sufficiently detailed report."},
+    )
+    assert missing_device.status_code == 404
+
+    report_id = report.json()["id"]
+    review = client.patch(
+        f"/api/v1/admin/reports/{report_id}",
+        headers=auth(reviewer_token),
+        json={"status": "confirmed"},
+    )
+    assert review.status_code == 200
+    assert review.json()["status"] == "confirmed"
+    confirmed_check = client.post("/api/v1/devices/check", json={"identifier": "356938035643809"})
+    assert confirmed_check.json()["status"] == "reported_stolen"
+
+    invalid_transition = client.patch(
+        f"/api/v1/admin/reports/{report_id}",
+        headers=auth(reviewer_token),
+        json={"status": "rejected"},
+    )
+    assert invalid_transition.status_code == 409
+
+
+def test_staff_roles_restrict_registration_and_report_actions(client, db_session):
+    admin = create_user(db_session, "admin@example.com", "system_admin")
+    registrar = create_user(db_session, "registrar@example.com", "device_registrar")
+    auditor = create_user(db_session, "auditor@example.com", "read_only_auditor")
+    admin_token = login(client, admin.email)
+    registrar_token = login(client, registrar.email)
+    auditor_token = login(client, auditor.email)
+
+    device_body = {
+        "owner_name": "Aline Uwimana",
+        "owner_phone": "+250 788 123 456",
+        "identifier": "REG223456789",
+        "label": "Another phone",
+    }
+    assert client.post("/api/v1/admin/devices", headers=auth(auditor_token), json=device_body).status_code == 403
+    assert client.post("/api/v1/admin/devices", headers=auth(admin_token), json=device_body).status_code == 201
+    case = client.post(
+        "/api/v1/admin/reports",
+        headers=auth(registrar_token),
+        json={"identifier": "REG223456789", "details": "Owner visited the branch to report this device missing."},
+    )
+    assert case.status_code == 201
+    assert client.get("/api/v1/admin/reports", headers=auth(registrar_token)).status_code == 403
     assert client.get("/api/v1/admin/reports", headers=auth(auditor_token)).status_code == 200
     assert client.patch(
         "/api/v1/admin/reports/missing",
         headers=auth(auditor_token),
         json={"status": "confirmed"},
     ).status_code == 403
-    assert client.get("/api/v1/admin/reports", headers=auth(reviewer_token)).status_code == 200
 
 
 def test_system_admin_cannot_demote_last_admin_or_self(client, db_session):
-    _, admin_token = register(client, "only-admin@example.com")
-    admin = db_session.query(User).filter_by(email="only-admin@example.com").one()
-    admin.role = "system_admin"
-    db_session.commit()
+    admin = create_user(db_session, "only-admin@example.com", "system_admin")
+    legacy_owner = create_user(db_session, "legacy-owner@example.com", "owner")
+    admin_token = login(client, admin.email)
 
     self_demotion = client.patch(
         f"/api/v1/admin/users/{admin.id}/role",
@@ -232,6 +260,15 @@ def test_system_admin_cannot_demote_last_admin_or_self(client, db_session):
         json={"role": "case_reviewer"},
     )
     assert self_demotion.status_code == 409
+    assert legacy_owner.email not in {
+        user["email"] for user in client.get("/api/v1/admin/users", headers=auth(admin_token)).json()
+    }
+    legacy_promotion = client.patch(
+        f"/api/v1/admin/users/{legacy_owner.id}/role",
+        headers=auth(admin_token),
+        json={"role": "case_reviewer"},
+    )
+    assert legacy_promotion.status_code == 409
 
     second_admin = client.post(
         "/api/v1/admin/users",
