@@ -1,4 +1,6 @@
 import { useState, type FormEvent } from "react";
+import AccountPanel from "./components/AccountPanel";
+import { checkDevice } from "./lib/deviceRegistry";
 import {
   ArrowDown,
   ArrowRight,
@@ -46,20 +48,34 @@ const steps = [
 function App() {
   const [identifier, setIdentifier] = useState("");
   const [message, setMessage] = useState("");
+  const [checkBusy, setCheckBusy] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
 
-  function handleCheck(event: FormEvent<HTMLFormElement>) {
+  async function handleCheck(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const cleanIdentifier = identifier.trim();
 
-    if (cleanIdentifier.length < 6) {
-      setMessage("Enter an IMEI or serial number with at least 6 characters.");
+    if (cleanIdentifier.length < 6 || cleanIdentifier.length > 64 || !/^[A-Za-z0-9._/-]+$/.test(cleanIdentifier)) {
+      setMessage("Enter a valid IMEI or serial number (6–64 letters or digits).");
       return;
     }
 
-    setMessage(
-      "This preview is not connected to a live registry. No device status was checked.",
-    );
+    setCheckBusy(true);
+    setMessage("");
+    try {
+      const result = await checkDevice(cleanIdentifier);
+      if (result.status === "reported_stolen") {
+        setMessage("A confirmed theft report is recorded. Do not complete the purchase; contact appropriate authorities.");
+      } else if (result.status === "recovered") {
+        setMessage("This device has a recovered status in the registry. This check is not proof of ownership.");
+      } else {
+        setMessage("No confirmed theft report was found. This is not proof of ownership or legitimacy.");
+      }
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "The registry could not be reached. Please try again.");
+    } finally {
+      setCheckBusy(false);
+    }
   }
 
   return (
@@ -87,6 +103,7 @@ function App() {
           <a href="#how-it-works" onClick={() => setMenuOpen(false)}>How it works</a>
           <a href="#for-business" onClick={() => setMenuOpen(false)}>For business</a>
           <a href="#about" onClick={() => setMenuOpen(false)}>About us</a>
+          <a href="#account" onClick={() => setMenuOpen(false)}>My account</a>
           <a className="nav-cta" href="#check-device" onClick={() => setMenuOpen(false)}>
             Check a device <ArrowUpRight size={15} />
           </a>
@@ -173,13 +190,16 @@ function App() {
               <h3>Check a device</h3>
               <p>Enter the IMEI or serial number</p>
             </div>
-            <span className="demo-pill"><span /> SAMPLE</span>
+            <span className="demo-pill"><span /> REGISTRY</span>
           </div>
           <form className="check-form" onSubmit={handleCheck}>
             <label className="sr-only" htmlFor="device-id">IMEI or serial number</label>
             <input
               id="device-id"
               value={identifier}
+              minLength={6}
+              maxLength={64}
+              pattern="[A-Za-z0-9._/-]+"
               onChange={(event) => {
                 setIdentifier(event.target.value);
                 setMessage("");
@@ -188,7 +208,7 @@ function App() {
               autoComplete="off"
               spellCheck={false}
             />
-            <button type="submit">Check device <ArrowRight size={16} /></button>
+            <button type="submit" disabled={checkBusy}>{checkBusy ? "Checking…" : "Check device"} <ArrowRight size={16} /></button>
           </form>
           <div className={`checker-message${message ? " checker-message-visible" : ""}`} aria-live="polite">
             {message ? <><CircleHelp size={16} /> {message}</> : <><LockKeyhole size={14} /> Your search stays private in this preview.</>}
@@ -203,6 +223,8 @@ function App() {
           </div>
         </div>
       </section>
+
+      <AccountPanel />
 
       <section className="how-section" id="how-it-works">
         <div className="section-wrap">

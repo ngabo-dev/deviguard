@@ -137,6 +137,48 @@ button { cursor: pointer; }
 .quiet-help:hover { color: #2f523d; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
 
+.account-section { padding-top: 85px; padding-bottom: 90px; display: grid; grid-template-columns: .85fr 1.15fr; align-items: start; gap: 9%; }
+.account-intro h2 { font: 500 clamp(38px, 4vw, 51px)/1.16 "Manrope", sans-serif; letter-spacing: -2.7px; margin: 20px 0 14px; }
+.account-intro h2 span { color: #76924d; }
+.account-intro > p { max-width: 390px; color: #718078; line-height: 1.8; font-size: 12px; }
+.account-privacy { display: flex; align-items: center; gap: 8px; margin-top: 22px; color: #6d806f; font-size: 10px; }
+.account-card { padding: 25px; background: white; border: 1px solid #edf0e9; border-radius: 5px; box-shadow: 0 14px 40px rgba(40,56,41,.07); }
+.account-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.account-card-head h3 { margin: 0; font: 700 16px "Manrope", sans-serif; }
+.account-card-head p { margin: 5px 0 0; color: #849087; font-size: 10px; overflow-wrap: anywhere; }
+.account-icon { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 4px; background: #f0f4e9; color: #536f45; }
+.account-form { display: grid; grid-template-columns: 1fr; gap: 8px; margin-top: 21px; }
+.account-form label { margin-top: 4px; color: #4a5d50; font-size: 10px; font-weight: 600; }
+.account-form input, .report-details textarea { width: 100%; min-width: 0; border: 1px solid #e0e5dc; background: #fbfcf9; padding: 11px 12px; border-radius: 3px; color: #263c31; outline: 0; font-size: 11px; }
+.account-form input:focus, .report-details textarea:focus { border-color: #79945a; box-shadow: 0 0 0 3px rgba(121,148,90,.13); }
+.account-form small { color: #849087; font-size: 9px; }
+.account-form > button, .report-details form button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; margin-top: 6px; border: 0; border-radius: 3px; background: #173b2f; color: white; font-size: 10px; font-weight: 600; }
+.account-form > button:hover, .report-details form button:hover { background: #245c45; }
+.account-form button:disabled, .check-form button:disabled, .report-details form button:disabled { opacity: .6; cursor: wait; }
+.account-switch { margin: 16px 0 0; color: #78857d; font-size: 10px; }
+.account-switch button { padding: 0; border: 0; background: none; color: #44613e; font-weight: 700; }
+.signout-button { display: inline-flex; align-items: center; gap: 5px; padding: 7px 9px; border: 1px solid #e2e8de; border-radius: 3px; background: #fff; color: #64736a; font-size: 9px; }
+.device-form { padding-bottom: 18px; border-bottom: 1px solid #edf0e9; }
+.device-list { display: grid; gap: 10px; margin-top: 17px; }
+.empty-devices { margin: 0; color: #8a968e; font-size: 10px; }
+.registered-device { padding: 12px; border: 1px solid #edf0e9; border-radius: 3px; }
+.registered-device-head { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
+.registered-device-head strong, .registered-device-head div > span { display: block; overflow-wrap: anywhere; }
+.registered-device-head strong { font-size: 11px; }
+.registered-device-head div > span { margin-top: 4px; color: #849087; font: 10px monospace; }
+.device-status { flex: 0 0 auto; padding: 5px 7px; border-radius: 2px; background: #f0f4e9; color: #567044; font-size: 8px; text-transform: uppercase; }
+.status-under_review { background: #fbf5e8; color: #875f32; }
+.status-reported_stolen { background: #f9ecea; color: #9a4037; }
+.status-recovered { background: #eaf3f0; color: #38644f; }
+.report-details { margin-top: 10px; color: #6f806f; font-size: 9px; }
+.report-details summary { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+.report-details form { display: grid; gap: 8px; margin-top: 10px; }
+.report-details textarea { min-height: 78px; resize: vertical; font: 10px/1.6 "DM Sans", sans-serif; }
+.report-details form button { min-height: 34px; padding: 0 12px; justify-self: start; }
+.account-feedback { margin: 13px 0 0; padding: 9px 10px; border-radius: 3px; font-size: 10px; line-height: 1.5; }
+.account-error { background: #f9ecea; color: #943d34; }
+.account-success { background: #edf5e6; color: #48643d; }
+
 .how-section { background: #173c30; color: white; padding: 95px 0 75px; position: relative; overflow: hidden; }
 .how-section::after { content: ""; position: absolute; right: -120px; top: -240px; width: 550px; height: 550px; border: 1px solid rgba(214,237,177,.08); border-radius: 50%; box-shadow: 0 0 0 60px rgba(214,237,177,.025), 0 0 0 130px rgba(214,237,177,.02); pointer-events: none; }
 .how-intro { display: flex; justify-content: space-between; align-items: flex-end; gap: 50px; position: relative; z-index: 1; }
@@ -199,6 +241,7 @@ button { cursor: pointer; }
   .hero-visual { transform: scale(.9); }
   .section-wrap { padding-left: 5%; padding-right: 5%; }
   .check-section { gap: 5%; }
+  .account-section { gap: 5%; }
   .trust-strip { gap: 24px; }
   .site-footer { padding-left: 5%; padding-right: 5%; }
   .footer-tagline { display: none; }
@@ -226,6 +269,10 @@ button { cursor: pointer; }
   .trust-item svg { width: 16px; }
   .section-wrap { padding-left: 23px; padding-right: 23px; }
   .check-section { padding-top: 69px; padding-bottom: 74px; display: flex; flex-direction: column; align-items: stretch; gap: 30px; }
+  .account-section { padding-top: 68px; padding-bottom: 74px; display: flex; flex-direction: column; gap: 25px; }
+  .account-intro h2 { font-size: 41px; letter-spacing: -2px; }
+  .account-intro > p { font-size: 11px; }
+  .account-card { padding: 19px 15px; width: 100%; }
   .section-heading h2, .business-copy h2 { font-size: 41px; letter-spacing: -2px; }
   .section-heading p, .business-copy > p { font-size: 11px; }
   .checker-card { padding: 19px 15px 14px; }

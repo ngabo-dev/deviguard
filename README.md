@@ -2,78 +2,109 @@
 
 **Every Device. One Identity. Greater Protection.**
 
-Deviguard is a Rwanda-first concept for electronic device identity, ownership verification, and protection. This repository currently contains an early **frontend sample**: a polished public device-check landing page built to evolve into a product backed by a Python FastAPI service.
+Deviguard is a Rwanda-first device identity and ownership-verification product. This repository now contains a full-stack MVP: a React frontend, a FastAPI service, and a PostgreSQL-backed registry intended for Aiven.
 
-> **Prototype notice:** Device checks on this sample do not contact a registry. No real device status is returned, and a clean result must never be treated as proof of ownership or legitimacy.
+## What works
 
-## Frontend sample
+- Public device check by IMEI or serial number. Responses disclose only a status and check time; owner details and report notes remain private.
+- Email/password account creation and sign-in using short-lived bearer tokens.
+- Authenticated device registration and private device lists.
+- Owner-submitted theft reports that stay under review until an administrator confirms or rejects them.
+- Restricted administrator endpoints for reviewing reports. New administrators are provisioned from the backend CLI, never through public registration.
+- SQLAlchemy models and Alembic migrations for PostgreSQL.
 
-The first slice focuses on the public-facing device verification experience:
-
-- Responsive landing page for consumers and potential partners.
-- Device identifier input with format checks and a clear demo-only response.
-- Product explanation that avoids suggesting the service can live-track devices.
-- A FastAPI-ready API boundary for a future device-check endpoint.
-
-Registration, ownership transfers, theft reports, business dashboards, and authority workflows are intentionally not implemented yet.
+An unconfirmed report is not shown as a confirmed theft in public checks. A “no confirmed theft report” result is not proof of ownership, legitimacy, or a guarantee about a device. Deviguard does not track device location.
 
 ## Run locally
 
-Requirements: Node.js 20.19+ (or 22.12+) and npm.
+Requirements: Python 3.11+, Node.js 20.19+ (or 22.12+), npm, and a PostgreSQL database. The configured Aiven database can be used after rotating the credential that was shared in chat.
+
+### Start the API
+
+From the repository root:
+
+```bash
+cd backend
+python3.11 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+```
+
+Edit `backend/.env` and set `DATABASE_URL` to the **rotated** Aiven connection URL, including `sslmode=require`. The backend accepts Aiven's `postgres://` URL and selects the psycopg driver. Percent-encode any reserved characters in the new password before placing it in the URL. Replace `JWT_SECRET_KEY` with a fresh random value (for example, `openssl rand -hex 32`). Never commit `.env` or paste database credentials into source files, issues, or pull requests.
+
+Apply the schema and start the API:
+
+```bash
+alembic upgrade head
+uvicorn app.main:app --reload
+```
+
+The API is at `http://localhost:8000`; interactive API documentation is at `http://localhost:8000/docs`. To provision an administrator account:
+
+```bash
+python -m app.cli create-admin --email admin@example.com
+```
+
+The command prompts for a password and does not print it.
+
+### Start the frontend
+
+In another terminal from the repository root:
 
 ```bash
 npm install
 npm run dev
 ```
 
-Open the local URL printed by Vite. To create a production build:
+The Vite app uses `http://localhost:8000` by default. To use another API origin, create a root `.env.local` with `VITE_API_BASE_URL=https://your-api.example`; restart Vite after changing it. The production frontend build can be checked with `npm run build`.
+
+### Run tests
 
 ```bash
-npm run build
-npm run preview
+cd backend
+source .venv/bin/activate
+python -m pytest
 ```
+
+Backend tests use an isolated in-memory SQLite database and do not touch the Aiven database.
+
+## API overview
+
+All application routes are under `/api/v1`.
+
+| Method | Route | Access |
+| --- | --- | --- |
+| `POST` | `/auth/register` | Public |
+| `POST` | `/auth/login` | Public |
+| `GET` | `/auth/me` | Signed in |
+| `POST` | `/devices/check` | Public, minimal status only |
+| `GET` / `POST` | `/devices` | Signed in, own devices |
+| `POST` | `/devices/{device_id}/reports` | Signed in, own devices |
+| `GET` | `/admin/reports` | Administrator |
+| `PATCH` | `/admin/reports/{report_id}` | Administrator |
+
+Administrators may move a report from `under_review` to `confirmed` or `rejected`, and from `confirmed` to `recovered`. The public checker only returns `clear`, `reported_stolen`, or `recovered`, with no device, owner, or report details.
 
 ## Technology
 
-- React 19 with TypeScript
-- Vite 8
-- Lucide icons
-- Custom responsive CSS
-
-## FastAPI integration boundary
-
-Set `VITE_API_BASE_URL` to the FastAPI origin when a backend is available. The frontend service module is the intended integration point; it is deliberately not called by the demo-only checker yet.
-
-The proposed first endpoint is `POST /api/v1/devices/check`, with a JSON request such as:
-
-```json
-{ "identifier": "device IMEI or serial number" }
-```
-
-The final request and response schema should be agreed with the backend before enabling live lookups. A public response should reveal only the minimum device status needed for a safe check—never an owner's phone number, address, or sensitive case details. Use server-side validation, rate limiting, access controls for non-public operations, and applicable Rwanda data-protection requirements.
-
-## Product principles
-
-- Device identifiers establish a reference for a device; they do not enable live location by themselves.
-- Basic status checks should not disclose the registered owner's identity.
-- A “no active report” result is not proof of ownership or a guarantee that a device is legitimate.
-- Theft reports need verification and dispute handling before being represented as confirmed.
-- Government, retailer, telecom, and law-enforcement participation are future partnership goals, not existing commitments.
-
-## Suggested build sequence
-
-1. Validate the public-check journey and visual direction with this frontend sample.
-2. Agree on API schemas and implement account, device registration, and safe public checks in FastAPI.
-3. Add verified theft reporting, ownership transfers, and case management.
-4. Explore retailer and institutional tools after validating demand and compliance requirements.
+- React 19, TypeScript, Vite 8, and Lucide icons
+- Python FastAPI, SQLAlchemy 2, Alembic, and PostgreSQL via psycopg
+- Argon2 password hashes and signed bearer tokens
 
 ## Project structure
 
 ```text
+backend/
+  app/                 API routes, models, auth, and admin CLI
+  migrations/          Alembic schema history
+  tests/               API privacy, ownership, and workflow tests
 src/
-  components/       Reusable interface elements
-  lib/              Backend integration boundary
-  App.tsx           Sample landing page
-  main.tsx          React entry point
-  styles.css        Design system and responsive styling
+  components/          Account and device management UI
+  lib/                 Typed backend client
+  App.tsx              Public check and landing page
 ```
+
+## MVP boundaries before production
+
+The MVP does not yet include email verification or password recovery, ownership transfers, account deletion, multi-factor authentication, rate limiting, or institutional integrations. Before real public launch, configure production HTTPS and secrets, add abuse controls and account recovery, define retention and dispute procedures, and complete legal/privacy review for Rwanda's data-protection requirements. Keep institutional and government partnerships as future goals, not existing commitments.
