@@ -1,0 +1,20 @@
+previews:
+  generation: automatic
+
+services:
+  - type: web
+    name: deviguard
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: CORS_ORIGINS
+        value: ""
+      - key: ACCESS_TOKEN_MINUTES
+        value: "60"

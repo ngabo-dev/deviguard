@@ -1,0 +1,10 @@
+.git
+.venv
+backend/.venv
+backend/.env
+node_modules
+dist
+*.tsbuildinfo
+.env
+.env.local
+README.md
