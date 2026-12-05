@@ -163,7 +163,7 @@ function AccountPanel() {
               <label htmlFor="device-label">Device name</label>
               <input id="device-label" required maxLength={80} placeholder="e.g. My phone" value={label} onChange={(event) => setLabel(event.target.value)} />
               <label htmlFor="device-identifier">IMEI or serial number</label>
-              <input id="device-identifier" required minLength={6} maxLength={64} pattern="[A-Za-z0-9._/-]+" value={identifier} onChange={(event) => setIdentifier(event.target.value)} />
+              <input id="device-identifier" required minLength={6} maxLength={64} pattern="[A-Za-z0-9._\x2F\x2D]+" value={identifier} onChange={(event) => setIdentifier(event.target.value)} />
               <button type="submit" disabled={busy}><Plus size={16} /> Register device</button>
             </form>
             <div className="device-list">

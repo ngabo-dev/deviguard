@@ -181,7 +181,7 @@ function App() {
         <div className="section-heading">
           <div className="eyebrow eyebrow-dark"><span className="eyebrow-dot" /> A SMARTER SECOND-HAND CHECK</div>
           <h2>Buying a device?<br /><span>Start with its identity.</span></h2>
-          <p>Use an IMEI or serial number to check a device before you buy. We’re shaping the experience now; live registry checks are not yet available.</p>
+          <p>Check an IMEI or serial number before you buy. The registry shows confirmed theft reports only; a clear result is not proof of ownership or legitimacy.</p>
         </div>
         <div className="checker-card">
           <div className="checker-head">
@@ -199,7 +199,7 @@ function App() {
               value={identifier}
               minLength={6}
               maxLength={64}
-              pattern="[A-Za-z0-9._/-]+"
+              pattern="[A-Za-z0-9._\x2F\x2D]+"
               onChange={(event) => {
                 setIdentifier(event.target.value);
                 setMessage("");
@@ -211,13 +211,13 @@ function App() {
             <button type="submit" disabled={checkBusy}>{checkBusy ? "Checking…" : "Check device"} <ArrowRight size={16} /></button>
           </form>
           <div className={`checker-message${message ? " checker-message-visible" : ""}`} aria-live="polite">
-            {message ? <><CircleHelp size={16} /> {message}</> : <><LockKeyhole size={14} /> Your search stays private in this preview.</>}
+            {message ? <><CircleHelp size={16} /> {message}</> : <><LockKeyhole size={14} /> Checks return status only. Owner details stay private.</>}
           </div>
           <div className="checker-divider" />
           <div className="checker-foot">
             <span><Smartphone size={15} /> Phones & tablets</span>
             <span><Laptop size={15} /> Laptops & more</span>
-            <button type="button" className="quiet-help" title="The checker is a non-functional preview">
+            <button type="button" className="quiet-help" title="Check an IMEI or device serial number">
               What can I check? <ChevronDown size={14} />
             </button>
           </div>

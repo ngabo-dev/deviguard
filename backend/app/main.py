@@ -1,7 +1,10 @@
 from datetime import datetime, timezone
+from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -25,6 +28,7 @@ from app.schemas import (
 from app.security import create_access_token, hash_password, verify_password
 
 app = FastAPI(title="Deviguard API", version="1.0.0")
+frontend_dist = Path(__file__).resolve().parents[2] / "static"
 settings = get_settings()
 app.add_middleware(
     CORSMiddleware,
@@ -33,6 +37,8 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
 )
+if (frontend_dist / "assets").is_dir():
+    app.mount("/assets", StaticFiles(directory=frontend_dist / "assets"), name="frontend-assets")
 
 
 @app.get("/health")
@@ -255,3 +261,15 @@ def review_report(
         created_at=report.created_at,
         reviewed_at=report.reviewed_at,
     )
+
+
+if (frontend_dist / "index.html").is_file():
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def serve_frontend(full_path: str) -> FileResponse:
+        if full_path == "api" or full_path.startswith("api/"):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+
+        requested_file = (frontend_dist / full_path).resolve()
+        if frontend_dist not in requested_file.parents or not requested_file.is_file():
+            requested_file = frontend_dist / "index.html"
+        return FileResponse(requested_file)
