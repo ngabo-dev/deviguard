@@ -172,8 +172,10 @@ def delete_user(
             admin_count = db.scalar(select(func.count()).select_from(User).where(User.role == "system_admin")) or 0
             if admin_count <= 1:
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="At least one system administrator must remain")
-        db.delete(user)
-        db.flush()
+        
+        # Use raw SQL delete to bypass ORM cascade issues
+        from sqlalchemy import text
+        db.execute(text("DELETE FROM users WHERE id = :user_id"), {"user_id": user_id})
         db.commit()
     except HTTPException:
         raise
