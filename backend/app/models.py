@@ -17,10 +17,11 @@ class User(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     email: Mapped[str] = mapped_column(String(254), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(255))
-    role: Mapped[str] = mapped_column(String(16), default="owner")
+    role: Mapped[str] = mapped_column(String(32))
+    must_change_password: Mapped[bool] = mapped_column(default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
-    devices: Mapped[list["Device"]] = relationship(back_populates="owner", cascade="all, delete-orphan")
+    devices: Mapped[list["Device"]] = relationship(back_populates="owner")
 
 
 class Device(Base):
@@ -28,12 +29,14 @@ class Device(Base):
     __table_args__ = (UniqueConstraint("identifier", name="uq_devices_identifier"),)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
-    owner_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    owner_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=True)
+    owner_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    owner_phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
     identifier: Mapped[str] = mapped_column(String(64), index=True)
     label: Mapped[str] = mapped_column(String(80))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
-    owner: Mapped[User] = relationship(back_populates="devices")
+    owner: Mapped[User | None] = relationship(back_populates="devices")
     reports: Mapped[list["TheftReport"]] = relationship(back_populates="device", cascade="all, delete-orphan")
 
 

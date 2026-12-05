@@ -1,29 +1,42 @@
 from datetime import datetime, timezone
 from pathlib import Path
+import secrets
+import string
 
-from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi import FastAPI, HTTPException, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.dependencies import AdminUser, CurrentUser, DbSession
+from app.dependencies import (
+    CaseIntake,
+    CurrentUser,
+    DbSession,
+    DeviceRegistrar,
+    ReportReader,
+    ReportReviewer,
+    SystemAdmin,
+)
 from app.models import Device, TheftReport, User
 from app.schemas import (
+    AdminDeviceCreate,
+    AdminUserCreate,
+    AdminUserCreated,
+    CaseIntakeCreate,
+    ChangePasswordRequest,
     DeviceCheckRequest,
     DeviceCheckResponse,
-    DeviceCreate,
     DeviceResponse,
     LoginRequest,
-    RegisterRequest,
     ReportResponse,
     ReportReviewRequest,
-    TheftReportCreate,
     TokenResponse,
     UserResponse,
+    UserRoleUpdate,
 )
 from app.security import create_access_token, hash_password, verify_password
 
@@ -50,13 +63,57 @@ def issue_token(user: User) -> TokenResponse:
     return TokenResponse(access_token=create_access_token(user.id), user=UserResponse.model_validate(user))
 
 
-@app.post("/api/v1/auth/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
-def register(payload: RegisterRequest, db: DbSession) -> TokenResponse:
+@app.post("/api/v1/auth/login", response_model=TokenResponse)
+def login(payload: LoginRequest, db: DbSession) -> TokenResponse:
+    email = str(payload.email).lower()
+    user = db.scalar(select(User).where(User.email == email))
+    if user is None or not verify_password(payload.password, user.password_hash):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Email or password is incorrect")
+    if user.role == "owner":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Device owner access is handled through a Deviguard branch.",
+        )
+    return issue_token(user)
+
+
+@app.get("/api/v1/auth/me", response_model=UserResponse)
+def current_user(user: CurrentUser) -> User:
+    return user
+
+
+@app.post("/api/v1/auth/change-password", response_model=UserResponse)
+def change_password(payload: ChangePasswordRequest, db: DbSession, user: CurrentUser) -> User:
+    if not verify_password(payload.current_password, user.password_hash):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Current password is incorrect")
+    user.password_hash = hash_password(payload.new_password)
+    user.must_change_password = False
+    db.commit()
+    db.refresh(user)
+    return user
+
+
+@app.get("/api/v1/admin/users", response_model=list[UserResponse])
+def list_users(db: DbSession, _admin: SystemAdmin) -> list[User]:
+    return db.scalars(
+        select(User).where(User.role != "owner").order_by(User.created_at.desc())
+    ).all()
+
+
+@app.post("/api/v1/admin/users", response_model=AdminUserCreated, status_code=status.HTTP_201_CREATED)
+def create_system_user(payload: AdminUserCreate, db: DbSession, _admin: SystemAdmin) -> AdminUserCreated:
     email = str(payload.email).lower()
     if db.scalar(select(User).where(User.email == email)):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="An account with this email already exists")
 
-    user = User(email=email, password_hash=hash_password(payload.password), role="owner")
+    alphabet = string.ascii_letters + string.digits
+    temporary_password = "".join(secrets.choice(alphabet) for _ in range(24))
+    user = User(
+        email=email,
+        password_hash=hash_password(temporary_password),
+        role=payload.role,
+        must_change_password=True,
+    )
     db.add(user)
     try:
         db.commit()
@@ -64,20 +121,33 @@ def register(payload: RegisterRequest, db: DbSession) -> TokenResponse:
     except IntegrityError:
         db.rollback()
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="An account with this email already exists") from None
-    return issue_token(user)
+    return AdminUserCreated(user=UserResponse.model_validate(user), temporary_password=temporary_password)
 
 
-@app.post("/api/v1/auth/login", response_model=TokenResponse)
-def login(payload: LoginRequest, db: DbSession) -> TokenResponse:
-    email = str(payload.email).lower()
-    user = db.scalar(select(User).where(User.email == email))
-    if user is None or not verify_password(payload.password, user.password_hash):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Email or password is incorrect")
-    return issue_token(user)
-
-
-@app.get("/api/v1/auth/me", response_model=UserResponse)
-def current_user(user: CurrentUser) -> User:
+@app.patch("/api/v1/admin/users/{user_id}/role", response_model=UserResponse)
+def update_user_role(
+    user_id: str,
+    payload: UserRoleUpdate,
+    db: DbSession,
+    admin: SystemAdmin,
+) -> User:
+    user = db.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    if user.role == "owner":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Legacy device-owner accounts cannot be converted to staff accounts.",
+        )
+    if user.id == admin.id and payload.role != "system_admin":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="You cannot remove your own system administrator role")
+    if user.role == "system_admin" and payload.role != "system_admin":
+        admin_count = db.scalar(select(func.count()).select_from(User).where(User.role == "system_admin")) or 0
+        if admin_count <= 1:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="At least one system administrator must remain")
+    user.role = payload.role
+    db.commit()
+    db.refresh(user)
     return user
 
 
@@ -99,26 +169,31 @@ def device_status(db: Session, device: Device) -> str:
     return "clear"
 
 
-@app.get("/api/v1/devices", response_model=list[DeviceResponse])
-def list_devices(db: DbSession, user: CurrentUser) -> list[DeviceResponse]:
-    devices = db.scalars(select(Device).where(Device.owner_id == user.id).order_by(Device.created_at.desc())).all()
-    return [
-        DeviceResponse(
-            id=device.id,
-            identifier=device.identifier,
-            label=device.label,
-            created_at=device.created_at,
-            status=device_status(db, device),
-        )
-        for device in devices
-    ]
-
-
-@app.post("/api/v1/devices", response_model=DeviceResponse, status_code=status.HTTP_201_CREATED)
-def register_device(payload: DeviceCreate, db: DbSession, user: CurrentUser) -> DeviceResponse:
+@app.post("/api/v1/admin/devices", response_model=DeviceResponse, status_code=status.HTTP_201_CREATED)
+def register_device_for_owner(
+    payload: AdminDeviceCreate,
+    db: DbSession,
+    _registrar: DeviceRegistrar,
+    response: Response,
+) -> DeviceResponse:
     identifier = payload.identifier.strip().upper()
-    device = Device(owner_id=user.id, identifier=identifier, label=payload.label.strip())
-    db.add(device)
+    device = db.scalar(select(Device).where(Device.identifier == identifier))
+    if device is not None:
+        if device.owner_phone is not None:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This device is already registered")
+        device.owner_id = None
+        device.owner_name = payload.owner_name.strip()
+        device.owner_phone = payload.owner_phone.strip()
+        device.label = payload.label.strip()
+        response.status_code = status.HTTP_200_OK
+    else:
+        device = Device(
+            owner_name=payload.owner_name.strip(),
+            owner_phone=payload.owner_phone.strip(),
+            identifier=identifier,
+            label=payload.label.strip(),
+        )
+        db.add(device)
     try:
         db.commit()
         db.refresh(device)
@@ -129,25 +204,23 @@ def register_device(payload: DeviceCreate, db: DbSession, user: CurrentUser) -> 
         id=device.id,
         identifier=device.identifier,
         label=device.label,
+        owner_name=device.owner_name,
+        owner_phone=device.owner_phone,
         created_at=device.created_at,
         status="clear",
     )
 
 
-@app.post(
-    "/api/v1/devices/{device_id}/reports",
-    response_model=ReportResponse,
-    status_code=status.HTTP_201_CREATED,
-)
-def submit_theft_report(
-    device_id: str,
-    payload: TheftReportCreate,
+@app.post("/api/v1/admin/reports", response_model=ReportResponse, status_code=status.HTTP_201_CREATED)
+def create_case_report(
+    payload: CaseIntakeCreate,
     db: DbSession,
-    user: CurrentUser,
+    reporter: CaseIntake,
 ) -> ReportResponse:
-    device = db.scalar(select(Device).where(Device.id == device_id, Device.owner_id == user.id))
+    identifier = payload.identifier.strip().upper()
+    device = db.scalar(select(Device).where(Device.identifier == identifier))
     if device is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Device not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Device is not registered")
     active_report = db.scalar(
         select(TheftReport).where(
             TheftReport.device_id == device.id,
@@ -159,7 +232,7 @@ def submit_theft_report(
 
     report = TheftReport(
         device_id=device.id,
-        reporter_id=user.id,
+        reporter_id=reporter.id,
         details=payload.details.strip(),
         status="under_review",
     )
@@ -168,9 +241,11 @@ def submit_theft_report(
     db.refresh(report)
     return ReportResponse(
         id=report.id,
-        device_id=device.id,
+        device_id=report.device_id,
         identifier=device.identifier,
         label=device.label,
+        owner_name=device.owner_name,
+        owner_phone=device.owner_phone,
         details=report.details,
         status=report.status,
         created_at=report.created_at,
@@ -202,7 +277,7 @@ def check_device(payload: DeviceCheckRequest, db: DbSession) -> DeviceCheckRespo
 @app.get("/api/v1/admin/reports", response_model=list[ReportResponse])
 def list_reports(
     db: DbSession,
-    _admin: AdminUser,
+    reader: ReportReader,
     report_status: str = "under_review",
 ) -> list[ReportResponse]:
     if report_status not in {"under_review", "confirmed", "rejected", "recovered"}:
@@ -218,6 +293,8 @@ def list_reports(
             device_id=report.device_id,
             identifier=report.device.identifier,
             label=report.device.label,
+            owner_name=report.device.owner_name if reader.role != "read_only_auditor" else None,
+            owner_phone=report.device.owner_phone if reader.role != "read_only_auditor" else None,
             details=report.details,
             status=report.status,
             created_at=report.created_at,
@@ -232,7 +309,7 @@ def review_report(
     report_id: str,
     payload: ReportReviewRequest,
     db: DbSession,
-    _admin: AdminUser,
+    _reviewer: ReportReviewer,
 ) -> ReportResponse:
     report = db.get(TheftReport, report_id)
     if report is None:
@@ -256,6 +333,8 @@ def review_report(
         device_id=report.device_id,
         identifier=report.device.identifier,
         label=report.device.label,
+        owner_name=report.device.owner_name,
+        owner_phone=report.device.owner_phone,
         details=report.details,
         status=report.status,
         created_at=report.created_at,

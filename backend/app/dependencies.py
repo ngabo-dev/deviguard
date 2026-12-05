@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models import User
 from app.security import decode_access_token
+from app.schemas import UserRole
 
 bearer_scheme = HTTPBearer(auto_error=False)
 DbSession = Annotated[Session, Depends(get_db)]
@@ -23,16 +24,33 @@ def get_current_user(
     user = db.get(User, user_id) if user_id else None
     if user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token")
+    if user.role == "owner":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Device owner access is handled through a Deviguard branch.",
+        )
     return user
 
 
 CurrentUser = Annotated[User, Depends(get_current_user)]
 
 
-def require_admin(user: CurrentUser) -> User:
-    if user.role != "admin":
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Administrator access required")
-    return user
+def require_roles(*roles: UserRole):
+    def role_dependency(user: CurrentUser) -> User:
+        if user.must_change_password:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Change your temporary password before using this feature",
+            )
+        if user.role not in roles:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You do not have permission to perform this action")
+        return user
+
+    return role_dependency
 
 
-AdminUser = Annotated[User, Depends(require_admin)]
+SystemAdmin = Annotated[User, Depends(require_roles("system_admin"))]
+ReportReader = Annotated[User, Depends(require_roles("system_admin", "case_reviewer", "read_only_auditor"))]
+CaseIntake = Annotated[User, Depends(require_roles("system_admin", "case_reviewer", "device_registrar"))]
+ReportReviewer = Annotated[User, Depends(require_roles("system_admin", "case_reviewer"))]
+DeviceRegistrar = Annotated[User, Depends(require_roles("system_admin", "device_registrar"))]
