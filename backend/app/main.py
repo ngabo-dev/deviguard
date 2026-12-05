@@ -151,7 +151,28 @@ def update_user_role(
     return user
 
 
-def device_status(db: Session, device: Device) -> str:
+@app.delete("/api/v1/admin/users/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_user(
+    user_id: str,
+    db: DbSession,
+    admin: SystemAdmin,
+) -> None:
+    user = db.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    if user.role == "owner":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Legacy device-owner accounts cannot be deleted via staff API.",
+        )
+    if user.id == admin.id:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="You cannot delete your own account")
+    if user.role == "system_admin":
+        admin_count = db.scalar(select(func.count()).select_from(User).where(User.role == "system_admin")) or 0
+        if admin_count <= 1:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="At least one system administrator must remain")
+    db.delete(user)
+    db.commit()
     report = db.scalar(
         select(TheftReport)
         .where(TheftReport.device_id == device.id)

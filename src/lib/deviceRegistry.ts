@@ -141,6 +141,14 @@ export function updateUserRole(
   );
 }
 
+export function deleteUser(token: string, userId: string): Promise<void> {
+  return request<void>(
+    `/api/v1/admin/users/${encodeURIComponent(userId)}`,
+    { method: "DELETE" },
+    token,
+  );
+}
+
 export function registerDeviceForOwner(
   token: string,
   ownerName: string,

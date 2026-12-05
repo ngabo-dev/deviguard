@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Check, Copy, Plus, RefreshCw, ShieldCheck, UserPlus } from "lucide-react";
+import { Check, Copy, Plus, RefreshCw, ShieldCheck, Trash2, UserPlus } from "lucide-react";
 import {
   createCaseReport,
   createStaffUser,
+  deleteUser,
   listReports,
   listSystemUsers,
   registerDeviceForOwner,
@@ -135,10 +136,27 @@ function StaffConsole({ token, user, activeView }: StaffConsoleProps) {
     setMessage("");
     try {
       await updateUserRole(token, target.id, role);
-      setUsers(await listSystemUsers(token));
+      await refreshUsers();
       setMessage(`Updated ${target.email} to ${roleLabels[role]}.`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not update this user's role.");
+      await refreshUsers();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDeleteUser(target: User) {
+    if (!window.confirm(`Delete ${target.email}? This cannot be undone.`)) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      await deleteUser(token, target.id);
+      await refreshUsers();
+      setMessage(`Deleted ${target.email}.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not delete this account.");
       await refreshUsers();
     } finally {
       setBusy(false);
@@ -173,7 +191,7 @@ function StaffConsole({ token, user, activeView }: StaffConsoleProps) {
       await createCaseReport(token, caseIdentifier, caseDetails);
       setCaseIdentifier("");
       setCaseDetails("");
-      if (canReadReports) setReports(await listReports(token, reportStatus));
+      if (canReadReports) await refreshReports();
       setMessage("Case recorded and added to the review queue.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not record this case.");
@@ -188,7 +206,7 @@ function StaffConsole({ token, user, activeView }: StaffConsoleProps) {
     setMessage("");
     try {
       await reviewReport(token, report.id, status);
-      setReports(await listReports(token, reportStatus));
+      await refreshReports();
       setMessage(`Report updated to ${status.replaceAll("_", " ")}.`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not update this report.");
@@ -312,6 +330,17 @@ function StaffConsole({ token, user, activeView }: StaffConsoleProps) {
                 >
                   {STAFF_ROLES.map((role) => <option value={role} key={role}>{roleLabels[role]}</option>)}
                 </select>
+                {target.id !== user.id && (
+                  <button
+                    type="button"
+                    className="staff-icon-button danger"
+                    disabled={busy || target.role === "system_admin"}
+                    onClick={() => void handleDeleteUser(target)}
+                    aria-label={`Delete ${target.email}`}
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                )}
               </div>
             ))}
             {visibleUsers.length === 0 && <p className="empty-devices">No accounts match this search.</p>}
