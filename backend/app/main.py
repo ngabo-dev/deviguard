@@ -151,12 +151,12 @@ def update_user_role(
     return user
 
 
-@app.delete("/api/v1/admin/users/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
+@app.delete("/api/v1/admin/users/{user_id}", status_code=status.HTTP_200_OK)
 def delete_user(
     user_id: str,
     db: DbSession,
     admin: SystemAdmin,
-) -> Response:
+) -> dict:
     user = db.get(User, user_id)
     if user is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
@@ -173,7 +173,7 @@ def delete_user(
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="At least one system administrator must remain")
     db.delete(user)
     db.commit()
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
+    return {"message": "User deleted successfully"}
 
 
 def device_status(db: Session, device: Device) -> str:
