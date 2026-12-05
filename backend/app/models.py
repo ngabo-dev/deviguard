@@ -22,7 +22,6 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
     devices: Mapped[list["Device"]] = relationship(back_populates="owner")
-    reports: Mapped[list["TheftReport"]] = relationship(back_populates="reporter")
 
 
 class Device(Base):
@@ -53,4 +52,3 @@ class TheftReport(Base):
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     device: Mapped[Device] = relationship(back_populates="reports")
-    reporter: Mapped[User] = relationship(back_populates="reports")
