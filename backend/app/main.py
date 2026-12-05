@@ -173,6 +173,9 @@ def delete_user(
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="At least one system administrator must remain")
     db.delete(user)
     db.commit()
+
+
+def device_status(db: Session, device: Device) -> str:
     report = db.scalar(
         select(TheftReport)
         .where(TheftReport.device_id == device.id)
