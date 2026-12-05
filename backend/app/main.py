@@ -171,8 +171,12 @@ def delete_user(
         admin_count = db.scalar(select(func.count()).select_from(User).where(User.role == "system_admin")) or 0
         if admin_count <= 1:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="At least one system administrator must remain")
-    db.delete(user)
-    db.commit()
+    try:
+        db.delete(user)
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Delete failed: {str(e)}")
     return {"message": "User deleted successfully"}
 
 
