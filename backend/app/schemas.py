@@ -5,6 +5,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints
 from typing_extensions import Annotated
 
 DeviceIdentifier = Annotated[str, StringConstraints(strip_whitespace=True, min_length=6, max_length=64, pattern=r"^[A-Za-z0-9._/-]+$")]
+UserRole = Literal["owner", "system_admin", "case_reviewer", "device_registrar", "read_only_auditor"]
 
 
 class RegisterRequest(BaseModel):
@@ -17,12 +18,32 @@ class LoginRequest(BaseModel):
     password: str = Field(min_length=1, max_length=128)
 
 
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=12, max_length=128)
+
+
 class UserResponse(BaseModel):
     id: str
     email: EmailStr
-    role: Literal["owner", "admin"]
+    role: UserRole
+    must_change_password: bool
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class AdminUserCreate(BaseModel):
+    email: EmailStr
+    role: Literal["system_admin", "case_reviewer", "device_registrar", "read_only_auditor"]
+
+
+class AdminUserCreated(BaseModel):
+    user: UserResponse
+    temporary_password: str
+
+
+class UserRoleUpdate(BaseModel):
+    role: UserRole
 
 
 class TokenResponse(BaseModel):
@@ -32,6 +53,12 @@ class TokenResponse(BaseModel):
 
 
 class DeviceCreate(BaseModel):
+    identifier: DeviceIdentifier
+    label: str = Field(min_length=1, max_length=80)
+
+
+class AdminDeviceCreate(BaseModel):
+    owner_email: EmailStr
     identifier: DeviceIdentifier
     label: str = Field(min_length=1, max_length=80)
 

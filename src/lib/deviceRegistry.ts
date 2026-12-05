@@ -6,8 +6,25 @@ export type DeviceCheckResponse = {
 export type User = {
   id: string;
   email: string;
-  role: "owner" | "admin";
+  role: UserRole;
+  must_change_password: boolean;
 };
+
+export type UserRole =
+  | "owner"
+  | "system_admin"
+  | "case_reviewer"
+  | "device_registrar"
+  | "read_only_auditor";
+
+export type StaffRole = Exclude<UserRole, "owner">;
+
+export const STAFF_ROLES: StaffRole[] = [
+  "system_admin",
+  "case_reviewer",
+  "device_registrar",
+  "read_only_auditor",
+];
 
 export type AuthResponse = {
   access_token: string;
@@ -32,6 +49,11 @@ export type TheftReport = {
   status: "under_review" | "confirmed" | "rejected" | "recovered";
   created_at: string;
   reviewed_at: string | null;
+};
+
+export type CreatedStaffUser = {
+  user: User;
+  temporary_password: string;
 };
 
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? "";
@@ -101,6 +123,85 @@ export function submitTheftReport(
   return request<TheftReport>(
     `/api/v1/devices/${encodeURIComponent(deviceId)}/reports`,
     { method: "POST", body: JSON.stringify({ details }) },
+    token,
+  );
+}
+
+export function changePassword(
+  token: string,
+  currentPassword: string,
+  newPassword: string,
+): Promise<User> {
+  return request<User>(
+    "/api/v1/auth/change-password",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        current_password: currentPassword,
+        new_password: newPassword,
+      }),
+    },
+    token,
+  );
+}
+
+export function listSystemUsers(token: string): Promise<User[]> {
+  return request<User[]>("/api/v1/admin/users", {}, token);
+}
+
+export function createStaffUser(
+  token: string,
+  email: string,
+  role: StaffRole,
+): Promise<CreatedStaffUser> {
+  return request<CreatedStaffUser>(
+    "/api/v1/admin/users",
+    { method: "POST", body: JSON.stringify({ email, role }) },
+    token,
+  );
+}
+
+export function updateUserRole(
+  token: string,
+  userId: string,
+  role: UserRole,
+): Promise<User> {
+  return request<User>(
+    `/api/v1/admin/users/${encodeURIComponent(userId)}/role`,
+    { method: "PATCH", body: JSON.stringify({ role }) },
+    token,
+  );
+}
+
+export function registerDeviceForOwner(
+  token: string,
+  ownerEmail: string,
+  identifier: string,
+  label: string,
+): Promise<Device> {
+  return request<Device>(
+    "/api/v1/admin/devices",
+    {
+      method: "POST",
+      body: JSON.stringify({ owner_email: ownerEmail, identifier, label }),
+    },
+    token,
+  );
+}
+
+export function listReports(token: string, reportStatus = "under_review"): Promise<TheftReport[]> {
+  const query = new URLSearchParams({ report_status: reportStatus });
+  return request<TheftReport[]>(`/api/v1/admin/reports?${query}`, {}, token);
+}
+
+export function reviewReport(
+  token: string,
+  reportId: string,
+  status: "confirmed" | "rejected" | "recovered",
+): Promise<TheftReport> {
+  return request<TheftReport>(
+    `/api/v1/admin/reports/${encodeURIComponent(reportId)}`,
+    { method: "PATCH", body: JSON.stringify({ status }) },
     token,
   );
 }

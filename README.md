@@ -10,7 +10,9 @@ Deviguard is a Rwanda-first device identity and ownership-verification product. 
 - Email/password account creation and sign-in using short-lived bearer tokens.
 - Authenticated device registration and private device lists.
 - Owner-submitted theft reports that stay under review until an administrator confirms or rejects them.
-- Restricted administrator endpoints for reviewing reports. New administrators are provisioned from the backend CLI, never through public registration.
+- Role-based staff access: system administrators manage staff accounts, case reviewers process reports, device registrars add devices to owner accounts, and read-only auditors inspect reports.
+- System administrators can create staff accounts with one-time temporary passwords and assign or change roles. New staff must set a personal password before using their role's permissions.
+- Restricted administrator endpoints for reviewing reports. The first system administrator is provisioned from the backend CLI; public registration always creates a regular owner account.
 - SQLAlchemy models and Alembic migrations for PostgreSQL.
 
 An unconfirmed report is not shown as a confirmed theft in public checks. A “no confirmed theft report” result is not proof of ownership, legitimacy, or a guarantee about a device. Deviguard does not track device location.
@@ -92,7 +94,19 @@ All application routes are under `/api/v1`.
 | `GET` | `/admin/reports` | Administrator |
 | `PATCH` | `/admin/reports/{report_id}` | Administrator |
 
-Administrators may move a report from `under_review` to `confirmed` or `rejected`, and from `confirmed` to `recovered`. The public checker only returns `clear`, `reported_stolen`, or `recovered`, with no device, owner, or report details.
+System administrators and case reviewers may move a report from `under_review` to `confirmed` or `rejected`, and from `confirmed` to `recovered`. Read-only auditors can list reports but cannot change them. Device registrars can add devices to an existing owner's account but cannot view or review reports. The public checker only returns `clear`, `reported_stolen`, or `recovered`, with no device, owner, or report details.
+
+The staff roles are enforced by the API, not just hidden in the interface:
+
+| Role | Permissions |
+| --- | --- |
+| `system_admin` | Create staff accounts, assign roles, review reports, and register devices for owners |
+| `case_reviewer` | View report queues and confirm, reject, or mark reports recovered |
+| `device_registrar` | Register devices to existing owner accounts |
+| `read_only_auditor` | Read report records without changing them |
+| `owner` | Manage their own device records and submit theft reports |
+
+Use `python -m app.cli create-admin --email admin@example.com` to create the first system administrator. Sign in as that administrator and use **My account → User and role management** to create staff accounts. The generated temporary password is shown once; share it with the staff member securely. They must change it at first sign-in. Never create staff through the public registration form.
 
 ## Technology
 

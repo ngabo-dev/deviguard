@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { ArrowRight, LockKeyhole, Plus, ShieldAlert, X } from "lucide-react";
 import {
+  changePassword,
   listDevices,
   loginUser,
   registerDevice,
@@ -9,6 +10,7 @@ import {
   type AuthResponse,
   type Device,
 } from "../lib/deviceRegistry";
+import StaffConsole from "./StaffConsole";
 
 function AccountPanel() {
   const [auth, setAuth] = useState<AuthResponse | null>(null);
@@ -19,13 +21,15 @@ function AccountPanel() {
   const [label, setLabel] = useState("");
   const [identifier, setIdentifier] = useState("");
   const [reportDetails, setReportDetails] = useState<Record<string, string>>({});
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
   useEffect(() => {
     let active = true;
-    if (auth === null) {
+    if (auth === null || auth.user.role !== "owner" || auth.user.must_change_password) {
       setDevices([]);
       return () => {
         active = false;
@@ -66,7 +70,7 @@ function AccountPanel() {
 
   async function handleRegisterDevice(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (auth === null) return;
+    if (auth === null || auth.user.role !== "owner") return;
     setBusy(true);
     setError("");
     setMessage("");
@@ -85,7 +89,7 @@ function AccountPanel() {
 
   async function handleReport(event: FormEvent<HTMLFormElement>, device: Device) {
     event.preventDefault();
-    if (auth === null) return;
+    if (auth === null || auth.user.role !== "owner") return;
     setBusy(true);
     setError("");
     setMessage("");
@@ -107,6 +111,25 @@ function AccountPanel() {
     setError("");
   }
 
+  async function handleChangePassword(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (auth === null) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const user = await changePassword(auth.access_token, currentPassword, newPassword);
+      setAuth({ ...auth, user });
+      setCurrentPassword("");
+      setNewPassword("");
+      setMessage("Password updated. Your account is ready.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not update your password.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <section className="account-section section-wrap" id="account">
       <div className="account-intro">
@@ -122,7 +145,7 @@ function AccountPanel() {
             <div className="account-card-head">
               <div>
                 <h3>{mode === "register" ? "Create your account" : "Welcome back"}</h3>
-                <p>{mode === "register" ? "Secure your personal device records." : "Sign in to manage your devices."}</p>
+                <p>{mode === "register" ? "Secure your personal device records." : "Sign in to your Deviguard account."}</p>
               </div>
               <span className="account-icon"><LockKeyhole size={19} /></span>
             </div>
@@ -149,6 +172,35 @@ function AccountPanel() {
                 {mode === "register" ? "Sign in" : "Create an account"}
               </button>
             </p>
+          </>
+        ) : auth.user.must_change_password ? (
+          <>
+            <div className="account-card-head">
+              <div>
+                <h3>Set your password</h3>
+                <p>For security, change the temporary password before continuing.</p>
+              </div>
+              <button className="signout-button" type="button" onClick={signOut}><X size={15} /> Sign out</button>
+            </div>
+            <form className="account-form" onSubmit={(event) => void handleChangePassword(event)}>
+              <label htmlFor="current-password">Temporary password</label>
+              <input id="current-password" type="password" autoComplete="current-password" required value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} />
+              <label htmlFor="new-password">New password</label>
+              <input id="new-password" type="password" autoComplete="new-password" minLength={12} maxLength={128} required value={newPassword} onChange={(event) => setNewPassword(event.target.value)} />
+              <small>Use at least 12 characters.</small>
+              <button type="submit" disabled={busy}>{busy ? "Please wait…" : "Update password"} <ArrowRight size={16} /></button>
+            </form>
+          </>
+        ) : auth.user.role !== "owner" ? (
+          <>
+            <div className="account-card-head">
+              <div>
+                <h3>System workspace</h3>
+                <p>{auth.user.email} · {auth.user.role.replaceAll("_", " ")}</p>
+              </div>
+              <button className="signout-button" type="button" onClick={signOut}><X size={15} /> Sign out</button>
+            </div>
+            <StaffConsole token={auth.access_token} user={auth.user} />
           </>
         ) : (
           <>

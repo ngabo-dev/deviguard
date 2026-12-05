@@ -17,10 +17,10 @@ def create_admin(email: str) -> None:
     with SessionLocal.begin() as db:
         user = db.scalar(select(User).where(User.email == normalized_email))
         if user is None:
-            user = User(email=normalized_email, password_hash=hash_password(password), role="admin")
+            user = User(email=normalized_email, password_hash=hash_password(password), role="system_admin")
             db.add(user)
         else:
-            user.role = "admin"
+            user.role = "system_admin"
     print(f"Administrator access granted to {normalized_email}.")
 
 
