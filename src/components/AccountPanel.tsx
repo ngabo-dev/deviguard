@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useState, useEffect, type FormEvent } from "react";
 import {
   Activity,
   ArrowRight,
@@ -77,7 +77,19 @@ const navigationByRole: Record<UserRole, NavigationItem[]> = {
 };
 
 function AccountPanel() {
-  const [auth, setAuth] = useState<AuthResponse | null>(null);
+  const [auth, setAuth] = useState<AuthResponse | null>(() => {
+    if (typeof window !== "undefined") {
+      const stored = localStorage.getItem("deviguard_auth");
+      if (stored) {
+        try {
+          return JSON.parse(stored) as AuthResponse;
+        } catch {
+          localStorage.removeItem("deviguard_auth");
+        }
+      }
+    }
+    return null;
+  });
   const [activeView, setActiveView] = useState<ViewId>("overview");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -88,6 +100,14 @@ function AccountPanel() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (auth) {
+      localStorage.setItem("deviguard_auth", JSON.stringify(auth));
+    } else {
+      localStorage.removeItem("deviguard_auth");
+    }
+  }, [auth]);
 
   async function handleAuth(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
