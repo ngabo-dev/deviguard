@@ -59,6 +59,18 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+@app.get("/debug/config")
+def debug_config() -> dict:
+    from app.config import get_settings
+    settings = get_settings()
+    return {
+        "access_token_minutes": settings.access_token_minutes,
+        "database_url_set": bool(settings.database_url),
+        "jwt_secret_length": len(settings.jwt_secret_key.get_secret_value()),
+        "cors_origins": settings.cors_origins,
+    }
+
+
 def issue_token(user: User) -> TokenResponse:
     return TokenResponse(access_token=create_access_token(user.id), user=UserResponse.model_validate(user))
 
