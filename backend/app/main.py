@@ -59,7 +59,7 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-@app.get("/debug/config")
+@app.get("/api/debug/config")
 def debug_config() -> dict:
     from app.config import get_settings
     settings = get_settings()
