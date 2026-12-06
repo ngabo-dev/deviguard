@@ -185,6 +185,33 @@ def delete_user(
     return {"message": "User deleted successfully"}
 
 
+@app.post("/api/v1/admin/users/{user_id}/reset-password", status_code=status.HTTP_200_OK)
+def admin_reset_password(
+    user_id: str,
+    db: DbSession,
+    admin: SystemAdmin,
+) -> dict:
+    user = db.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    if user.role == "owner":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Legacy device-owner accounts cannot be reset via staff API.",
+        )
+    if user.id == admin.id:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="You cannot reset your own password")
+
+    import secrets
+    import string
+    alphabet = string.ascii_letters + string.digits
+    temporary_password = "".join(secrets.choice(alphabet) for _ in range(24))
+    user.password_hash = hash_password(temporary_password)
+    user.must_change_password = True
+    db.commit()
+    return {"temporary_password": temporary_password}
+
+
 def device_status(db: Session, device: Device) -> str:
     report = db.scalar(
         select(TheftReport)

@@ -149,6 +149,14 @@ export function deleteUser(token: string, userId: string): Promise<void> {
   );
 }
 
+export function adminResetPassword(token: string, userId: string): Promise<{ temporary_password: string }> {
+  return request<{ temporary_password: string }>(
+    `/api/v1/admin/users/${encodeURIComponent(userId)}/reset-password`,
+    { method: "POST" },
+    token,
+  );
+}
+
 export function registerDeviceForOwner(
   token: string,
   ownerName: string,

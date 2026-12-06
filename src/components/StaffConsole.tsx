@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Check, Copy, Plus, RefreshCw, ShieldCheck, Trash2, UserPlus } from "lucide-react";
+import { Check, Copy, Plus, RefreshCw, RotateCw, ShieldCheck, Trash2, UserPlus } from "lucide-react";
 import {
   createCaseReport,
   createStaffUser,
   deleteUser,
+  adminResetPassword,
   listReports,
   listSystemUsers,
   registerDeviceForOwner,
@@ -158,6 +159,21 @@ function StaffConsole({ token, user, activeView }: StaffConsoleProps) {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not delete this account.");
       await refreshUsers();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleResetPassword(target: User) {
+    if (!window.confirm(`Reset password for ${target.email}? A temporary password will be generated and the user will be forced to change it on next login.`)) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const result = await adminResetPassword(token, target.id);
+      setMessage(`Password reset for ${target.email}. Temporary password: ${result.temporary_password}`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not reset password.");
     } finally {
       setBusy(false);
     }
@@ -331,15 +347,26 @@ function StaffConsole({ token, user, activeView }: StaffConsoleProps) {
                   {STAFF_ROLES.map((role) => <option value={role} key={role}>{roleLabels[role]}</option>)}
                 </select>
                 {target.id !== user.id && (
-                  <button
-                    type="button"
-                    className="staff-icon-button danger"
-                    disabled={busy || target.role === "system_admin"}
-                    onClick={() => void handleDeleteUser(target)}
-                    aria-label={`Delete ${target.email}`}
-                  >
-                    <Trash2 size={15} />
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      className="staff-icon-button"
+                      disabled={busy}
+                      onClick={() => void handleResetPassword(target)}
+                      aria-label={`Reset password for ${target.email}`}
+                    >
+                      <RotateCw size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      className="staff-icon-button danger"
+                      disabled={busy || target.role === "system_admin"}
+                      onClick={() => void handleDeleteUser(target)}
+                      aria-label={`Delete ${target.email}`}
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </>
                 )}
               </div>
             ))}
