@@ -59,7 +59,7 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-@app.get("/api/debug/config")
+@app.get("/debug/config")
 def debug_config() -> dict:
     from app.config import get_settings
     settings = get_settings()
@@ -418,7 +418,7 @@ def review_report(
 if (frontend_dist / "index.html").is_file():
     @app.get("/{full_path:path}", include_in_schema=False)
     def serve_frontend(full_path: str) -> FileResponse:
-        if full_path == "api" or full_path.startswith("api/"):
+        if full_path == "api" or full_path.startswith("api/") or full_path == "debug" or full_path.startswith("debug/"):
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
 
         requested_file = (frontend_dist / full_path).resolve()
